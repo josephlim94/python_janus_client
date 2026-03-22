@@ -96,6 +96,103 @@ class BaseTestClass:
                 await self.asyncTearDown()
 
         @async_test
+        async def test_edit_mountpoint(self):
+            """A mountpoint's name can be edited."""
+            await self.asyncSetUp()
+
+            session = JanusSession(transport=self.transport)
+            plugin = JanusStreamingPlugin()
+
+            try:
+                await plugin.attach(session=session)
+
+                mount_id = await plugin.create_mountpoint(
+                    mount_type="rtp",
+                    name="test_mount_edit",
+                    audio=True,
+                    audioport=9702,
+                    audiopt=111,
+                    audiocodec="opus",
+                )
+
+                await plugin.edit_mountpoint(mount_id, new_description="updated description")
+
+                info = await plugin.info(mount_id)
+                self.assertEqual(info["description"], "updated description")
+            finally:
+                await plugin.destroy_mountpoint(mount_id)
+                await plugin.destroy()
+                await session.destroy()
+                await self.asyncTearDown()
+
+        @async_test
+        async def test_enable_mountpoint(self):
+            """A disabled mountpoint can be re-enabled."""
+            await self.asyncSetUp()
+
+            session = JanusSession(transport=self.transport)
+            plugin = JanusStreamingPlugin()
+
+            try:
+                await plugin.attach(session=session)
+
+                secret = "test_secret"
+                mount_id = await plugin.create_mountpoint(
+                    mount_type="rtp",
+                    name="test_mount_enable",
+                    audio=True,
+                    audioport=9704,
+                    audiopt=111,
+                    audiocodec="opus",
+                    secret=secret,
+                )
+
+                await plugin.disable_mountpoint(mount_id, secret=secret)
+                await plugin.enable_mountpoint(mount_id, secret=secret)
+
+                # After re-enabling the mountpoint should appear in the list again
+                mountpoints = await plugin.list_mountpoints()
+                ids = [m["id"] for m in mountpoints]
+                self.assertIn(mount_id, ids)
+            finally:
+                await plugin.destroy_mountpoint(mount_id, secret=secret)
+                await plugin.destroy()
+                await session.destroy()
+                await self.asyncTearDown()
+
+        @async_test
+        async def test_destroy_mountpoint_without_secret_raises(self):
+            """Destroying a secret-protected mountpoint without secret raises StreamingError."""
+            await self.asyncSetUp()
+
+            session = JanusSession(transport=self.transport)
+            plugin = JanusStreamingPlugin()
+            secret = "test_secret"
+            mount_id = None
+
+            try:
+                await plugin.attach(session=session)
+
+                mount_id = await plugin.create_mountpoint(
+                    mount_type="rtp",
+                    name="test_mount_secret",
+                    audio=True,
+                    audioport=9706,
+                    audiopt=111,
+                    audiocodec="opus",
+                    secret=secret,
+                )
+
+                with self.assertRaises(StreamingError):
+                    await plugin.destroy_mountpoint(mount_id)
+            finally:
+                if mount_id is not None:
+                    await plugin.destroy_mountpoint(mount_id, secret=secret)
+                await plugin.destroy()
+                await session.destroy()
+                await self.asyncTearDown()
+
+        @async_test
         async def test_info_nonexistent_mountpoint_raises(self):
             """Requesting info for a non-existent mountpoint raises StreamingError."""
             await self.asyncSetUp()
